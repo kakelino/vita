@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vitamiinit ja kivennäisaineet — Päivittäiset tarpeet</title>
+<style>
+  :root{
+    --bg:#f8fafc; --card:#ffffff; --muted:#6b7280; --accent:#3b82f6; --fat:#f59e0b; --water:#3b82f6; --mineral:#9ca3af
+  }
+  body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;background:var(--bg);color:#111;margin:0;padding:20px}
+  .wrap{max-width:1200px;margin:0 auto}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+  h1{font-size:20px;margin:0}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  select,input[type=number],input[type=range],button{padding:8px 10px;border-radius:8px;border:1px solid #d1d5db;background:var(--card)}
+  .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(15,23,42,0.06)}
+  table{width:100%;border-collapse:collapse;margin-top:12px}
+  th,td{padding:10px;border-bottom:1px solid #eef2f7;text-align:left}
+  tr:hover{background:#f1f5f9}
+  .vitamin-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:middle}
+  .fat{background:var(--fat)}
+  .water{background:var(--water)}
+  .mineral{background:var(--mineral)}
+  .legend{display:flex;gap:12px;margin-top:8px;font-size:13px;color:var(--muted)}
+  .food-toggle{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:8px 11px;cursor:pointer;font-size:15px}
+  .food-panel{overflow:hidden;max-height:0;transition:max-height 350ms ease,padding 350ms ease}
+  .food-panel.open{max-height:900px;padding:12px 0}
+  .food-table{background:var(--card);border-radius:8px;padding:8px;max-height:520px;overflow:auto}
+  .food-head{display:grid;grid-template-columns:40px 1fr 80px 80px 80px 80px 80px;gap:8px;font-weight:700;padding:8px;border-bottom:1px solid #eef2f7}
+  .food-row{display:grid;grid-template-columns:40px 1fr 80px 80px 80px 80px 80px;gap:8px;padding:8px;border-bottom:1px solid #eef2f7;align-items:center}
+  .icon-veg{color:#16a34a;font-size:18px}
+  .icon-animal{color:#ea580c;font-size:18px}
+  .muted{color:var(--muted);font-size:13px}
+  /* horizontal scroll on small screens */
+  .food-table-wrapper{overflow:auto}
+  @media(max-width:980px){
+    .food-head,.food-row{grid-template-columns:30px 1fr 70px 70px 70px 70px 70px}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Vitamiinit ja kivennäisaineet — päivittäiset tarpeet (50–100 kg)</h1>
+      <button id="toggleFoods" class="food-toggle" aria-expanded="false">🍽️ Näytä ruokalista ⬇️</button>
+    </header>
+
+    <div class="card">
+      <div class="controls">
+        <label>Sukupuoli
+          <select id="gender"><option value="male">Mies</option><option value="female">Nainen</option></select>
+        </label>
+        <label>Ikä
+          <select id="age"><option value="19-30">19–30 v</option><option value="31-50">31–50 v</option><option value="51-70">51–70 v</option><option value="71+">71+ v</option></select>
+        </label>
+        <label>Paino (kg)
+          <input id="weight" type="number" min="50" max="100" value="75"></label>
+        <label style="display:flex;align-items:center;gap:8px">Painon liukuri
+          <input id="weightRange" type="range" min="50" max="100" value="75"></label>
+      </div>
+
+      <div class="muted" style="margin-top:8px">Valitse sukupuoli, ikä ja paino — taulukko päivittyy automaattisesti. Väripallot kertovat, onko aine rasva- vai vesiliukoinen tai mineraali.</div>
+      <div class="legend">
+        <div><span class="vitamin-dot fat"></span>Rasvaliukoinen</div>
+        <div><span class="vitamin-dot water"></span>Vesiliukoinen</div>
+        <div><span class="vitamin-dot mineral"></span>Kivennäisaine / muu</div>
+      </div>
+
+      <table id="vitaminTable" aria-live="polite">
+        <thead><tr><th>Aine</th><th>Suositus</th><th>Yksikkö</th><th>Ravintolähteitä</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div id="foodPanel" class="food-panel" aria-hidden="true">
+      <div class="card" style="margin-top:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2 style="margin:0">Ruokalista (per 100 g)</h2>
+          <div class="muted">Aakkosjärjestetty • Vierii pois kuten muu sisältö</div>
+        </div>
+
+        <div style="margin-top:12px" class="food-table-wrapper">
+          <div class="food-table">
+            <div class="food-head"><div></div><div>Ruoka</div><div>kcal</div><div>Rasva (g)</div><div>Hiilihydr. (g)</div><div>Proteiini (g)</div><div>Kuitu (g)</div></div>
+            <div id="foodList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+// nutrient dataset (values illustrative / aggregated from common DRI/EFSA ranges)
+const nutrients = [
+  {name:'A (retinol equiv.)', unit:'µg', type:'fat', values:{'male|all':900,'female|all':700}, foods:['Maksaruoka','Porkkana','Makea peruna','Kananmuna','Voi']},
+  {name:'B1 (tiamiini)', unit:'mg', type:'water', values:{'all':1.2}, foods:['Täysjyvävilja','Porsaanliha','Pavut','Siemenet','Pähkinät']},
+  {name:'B2 (riboflaviini)', unit:'mg', type:'water', values:{'all':1.2}, foods:['Maito','Liha','Munat','Vihreät vihannekset','Täysjyvä']},
+  {name:'B3 (niasiini)', unit:'mg', type:'water', values:{'male|all':16,'female|all':14}, foods:['Kana','Kala','Täysjyvä','Pähkinät','Maito']},
+  {name:'B5 (pantoteenihappo)', unit:'mg', type:'water', values:{'all':5}, foods:['Liha','Maito','Pavut','Kasvikset','Täysjyvä']},
+  {name:'B6', unit:'mg', type:'water', values:{'all':1.3,'male|51-70':1.7,'female|51-70':1.5}, foods:['Kana','Kala','Peruna','Banaani','Täysjyvä']},
+  {name:'B7 (biotiini)', unit:'µg', type:'water', values:{'all':30}, foods:['Munankeltuainen','Pähkinät','Siemenet','Kala','Maito']},
+  {name:'B9 (folaatti, DFE)', unit:'µg', type:'water', values:{'all':400}, foods:['Lehtivihreät','Pavut','Sitrushedelmät','Täysjyvä','Maksa']},
+  {name:'B12 (kobalamiini)', unit:'µg', type:'water', values:{'all':2.4}, foods:['Liha','Kala','Maito','Juusto','Kananmuna']},
+  {name:'C (askorbiinihappo)', unit:'mg', type:'water', values:{'male|all':90,'female|all':75}, foods:['Appelsiini','Paprika','Kiivi','Parsakaali','Marjat']},
+  {name:'D (kolekalsiferoli)', unit:'µg', type:'fat', values:{'all':15,'male|71+':20,'female|71+':20}, foods:['Lohi','Silakka','D-vitaminoidut maitotuotteet','Muna','Sienet']},
+  {name:'E (alfa-tokoferoli)', unit:'mg', type:'fat', values:{'all':15}, foods:['Kasviöljyt','Pähkinät','Siemenet','Avokado','Täysjyväviljat']},
+  {name:'K', unit:'µg', type:'fat', values:{'male|all':120,'female|all':90}, foods:['Vihreät vihannekset','Parsakaali','Pinaatti','Kaali','Herneet']},
+  {name:'Kalsium', unit:'mg', type:'mineral', values:{'all':1000,'male|71+':1200,'female|51-70':1200,'female|71+':1200}, foods:['Maito','Jogurtti','Juusto','Manteli','Lehtivihreät']},
+  {name:'Fosfori', unit:'mg', type:'mineral', values:{'all':700}, foods:['Liha','Kala','Maito','Pähkinät','Siemenet']},
+  {name:'Rauta', unit:'mg', type:'mineral', values:{'male|19-50':8,'female|19-50':18,'all':8}, foods:['Punainen liha','Papu','Linssi','Täysjyvävilja','Pinaatti']},
+  {name:'Magnesium', unit:'mg', type:'mineral', values:{'male|19-30':400,'male|31-50':420,'female|19-30':310,'female|31-50':320}, foods:['Pähkinät','Siemenet','Täysjyväviljat','Vihreät vihannekset','Papu']},
+  {name:'Sinkki', unit:'mg', type:'mineral', values:{'male|all':11,'female|all':8}, foods:['Liha','Simpukat','Pähkinät','Siemenet','Juusto']},
+  {name:'Kupari', unit:'µg', type:'mineral', values:{'all':900}, foods:['Maksaruoka','Pähkinät','Siemenet','Täysjyvä','Meriantimet']},
+  {name:'Mangaani', unit:'mg', type:'mineral', values:{'male|all':2.3,'female|all':1.8}, foods:['Pähkinät','Täysjyvä','Teet','Marjat','Porkkana']},
+  {name:'Seleeni', unit:'µg', type:'mineral', values:{'all':55}, foods:['Parapähkinät','Kala','Liha','Täysjyvä','Muna']},
+  {name:'Kali (K)', unit:'mg', type:'mineral', values:{'all':4700}, foods:['Banaani','Peruna','Pavut','Kala','Maito']},
+  {name:'Natrium (Na)', unit:'mg', type:'mineral', values:{'all':1500}, foods:['Ruokasuola','Prosessoidut elintarvikkeet','Leipä','Juusto','Lihat']},
+  {name:'Jodi', unit:'µg', type:'mineral', values:{'all':150}, foods:['Jodioitu suola','Kala','Maitotuotteet','Merilevä','Munat']},
+  {name:'Kromi', unit:'µg', type:'mineral', values:{'male|all':35,'female|all':25}, foods:['Täysjyvä','Pähkinät','Liha','Kasvikset','Oliiviöljy']},
+  {name:'Molibdeeni', unit:'µg', type:'mineral', values:{'all':45}, foods:['Pavut','Täysjyvä','Pähkinät','Maito','Lehtivihreät']},
+  {name:'Omega-3 (EPA/DHA)', unit:'mg', type:'fat', values:{'all':250}, foods:['Lohi','Silli','Silakka','Chia-siemenet','Saksanpähkinä']},
+  {name:'Kolini (B4)', unit:'mg', type:'water', values:{'all':400}, foods:['Muna','Maksa','Lohi','Kana','Vehnäleseet']},
+  {name:'Fosfatidyylikoliini', unit:'mg', type:'other', values:{'all':'-'}, foods:['Soija','Maito','Soijalesitiini','Muna','Liha']},
+  {name:'Karnitiini', unit:'mg', type:'other', values:{'all':'-'}, foods:['Liha','Kala','Mausteet','Maito','Avokado']},
+  {name:'Kreatiini', unit:'mg', type:'other', values:{'all':'-'}, foods:['Punainen liha','Kala','Kananmuna','Maito','Pavut']},
+  {name:'Rikki', unit:'-', type:'mineral', values:{'all':'-'}, foods:['Sipuli','Valkosipuli','Kananmuna','Liha','Maitotuotteet']},
+  {name:'Nikkeli', unit:'-', type:'mineral', values:{'all':'-'}, foods:['Kaura','Pähkinät','Kaali','Suklaa','Pavut']},
+  {name:'Vanadiini', unit:'-', type:'mineral', values:{'all':'-'}, foods:['Sienet','Pavut','Täysjyvä','Pähkinät','Peruna']},
+  {name:'Koboltti', unit:'-', type:'mineral', values:{'all':'-'}, foods:['Maksa','Liha','Maito','Kala','Juusto']},
+  {name:'Boori', unit:'mg', type:'mineral', values:{'all':2}, foods:['Omenat','Päärynät','Viinirypäleet','Pähkinät','Kasvikset']}
+];
+
+// foods: comprehensive list with fiber values (g/100g)
+let foods = [
+  {name:'Banaani', kcal:89, fat:0.3, carbs:23, protein:1.1, fiber:2.6, type:'veg'},
+  {name:'Hernekeitto', kcal:80, fat:0.5, carbs:12, protein:5, fiber:3.2, type:'veg'},
+  {name:'Jogurtti', kcal:60, fat:1.5, carbs:4.7, protein:3.5, fiber:0, type:'animal'},
+  {name:'Juusto', kcal:380, fat:31, carbs:1.3, protein:25, fiber:0, type:'animal'},
+  {name:'Kaal', kcal:30, fat:0.1, carbs:5.8, protein:1.6, fiber:2.5, type:'veg'},
+  {name:'Kananmuna', kcal:155, fat:11, carbs:1.1, protein:13, fiber:0, type:'animal'},
+  {name:'Kaura', kcal:370, fat:7, carbs:66, protein:13, fiber:10.6, type:'veg'},
+  {name:'Kaurapuuro', kcal:110, fat:1.9, carbs:19, protein:3.6, fiber:2.5, type:'veg'},
+  {name:'Karjalanpiirakka', kcal:260, fat:7, carbs:42, protein:6, fiber:2.2, type:'animal'},
+  {name:'Leipäjuusto', kcal:320, fat:20, carbs:6, protein:18, fiber:0, type:'animal'},
+  {name:'Lihapulla', kcal:250, fat:18, carbs:8, protein:12, fiber:0.5, type:'animal'},
+  {name:'Lohi', kcal:208, fat:13, carbs:0, protein:20, fiber:0, type:'animal'},
+  {name:'Lohikeitto', kcal:90, fat:4.5, carbs:5, protein:8, fiber:0.5, type:'animal'},
+  {name:'Maito', kcal:42, fat:1, carbs:5, protein:3.4, fiber:0, type:'animal'},
+  {name:'Marjakeitto', kcal:70, fat:0.2, carbs:15, protein:0.6, fiber:1.5, type:'veg'},
+  {name:'Mustikka', kcal:43, fat:0.5, carbs:10, protein:0.7, fiber:2.4, type:'veg'},
+  {name:'Muikku', kcal:160, fat:8, carbs:0, protein:20, fiber:0, type:'animal'},
+  {name:'Nauris', kcal:28, fat:0.1, carbs:6.2, protein:0.6, fiber:1.6, type:'veg'},
+  {name:'Peruna', kcal:77, fat:0.1, carbs:17, protein:2, fiber:2.2, type:'veg'},
+  {name:'Porkkana', kcal:41, fat:0.2, carbs:10, protein:0.9, fiber:2.8, type:'veg'},
+  {name:'Pähkinät', kcal:600, fat:54, carbs:22, protein:20, fiber:6.7, type:'veg'},
+  {name:'Puuro', kcal:110, fat:1.9, carbs:20, protein:3.5, fiber:2.5, type:'veg'},
+  {name:'Rahka', kcal:95, fat:0.2, carbs:4.5, protein:11, fiber:0, type:'animal'},
+  {name:'Ruisleipä', kcal:250, fat:3, carbs:46, protein:9, fiber:5.4, type:'veg'},
+  {name:'Silakka', kcal:160, fat:10, carbs:0, protein:18, fiber:0, type:'animal'},
+  {name:'Sienikeitto', kcal:40, fat:1.5, carbs:4, protein:2, fiber:1.0, type:'veg'},
+  {name:'Täysjyvä', kcal:340, fat:6, carbs:72, protein:13, fiber:8.0, type:'veg'},
+  {name:'Voi', kcal:720, fat:81, carbs:0.1, protein:0.9, fiber:0, type:'animal'},
+  {name:'Viili', kcal:60, fat:1.5, carbs:4.5, protein:3.5, fiber:0, type:'animal'},
+  {name:'Valkosipuli', kcal:149, fat:0.5, carbs:33, protein:6.4, fiber:2.1, type:'veg'},
+  {name:'Omena', kcal:52, fat:0.2, carbs:14, protein:0.3, fiber:2.4, type:'veg'},
+  {name:'Tomaatti', kcal:18, fat:0.2, carbs:3.9, protein:0.9, fiber:1.2, type:'veg'},
+  {name:'Kurkku', kcal:16, fat:0.1, carbs:3.6, protein:0.7, fiber:0.5, type:'veg'},
+  {name:'Graavilohi', kcal:220, fat:13, carbs:0, protein:20, fiber:0, type:'animal'},
+  {name:'Kanafilee', kcal:165, fat:3.6, carbs:0, protein:31, fiber:0, type:'animal'},
+  {name:'Naudanliha', kcal:250, fat:15, carbs:0, protein:26, fiber:0, type:'animal'},
+  {name:'Poronkäristys', kcal:210, fat:12, carbs:0, protein:22, fiber:0, type:'animal'},
+  {name:'Linssikeitto', kcal:116, fat:3.6, carbs:20, protein:6.8, fiber:3.3, type:'veg'},
+  {name:'Papupihvi', kcal:160, fat:5, carbs:20, protein:10, fiber:6.0, type:'veg'},
+  {name:'Kasvispizza (per 100g)', kcal:250, fat:10, carbs:30, protein:8, fiber:2.5, type:'veg'},
+  {name:'Makkara', kcal:300, fat:25, carbs:1.5, protein:12, fiber:0, type:'animal'},
+  {name:'Riisi, keitetty', kcal:130, fat:0.3, carbs:28, protein:2.7, fiber:0.4, type:'veg'},
+  {name:'Ohrarieska', kcal:230, fat:2.5, carbs:45, protein:6, fiber:5.0, type:'veg'},
+  {name:'Graavilohi sashimi (esim.)', kcal:210, fat:12, carbs:0, protein:22, fiber:0, type:'animal'},
+  {name:'Kauraleipä', kcal:260, fat:5, carbs:44, protein:9, fiber:6.0, type:'veg'},
+  {name:'Perunasose', kcal:85, fat:3.5, carbs:12, protein:1.5, fiber:1.8, type:'veg'},
+  {name:'Marjapuuro', kcal:95, fat:1.2, carbs:20, protein:2, fiber:3.0, type:'veg'},
+  {name:'Metsäsieni, paistettu', kcal:28, fat:0.3, carbs:4, protein:2.5, fiber:2.1, type:'veg'},
+  {name:'Leikkeleet', kcal:250, fat:20, carbs:1, protein:17, fiber:0, type:'animal'},
+  {name:'Villisianliha (keitetty)', kcal:180, fat:8, carbs:0, protein:28, fiber:0, type:'animal'}
+];
+
+// sort alphabetically (Finnish locale)
+foods.sort((a,b)=>a.name.localeCompare(b.name,'fi'));
+
+// DOM refs
+const genderEl = document.getElementById('gender');
+const ageEl = document.getElementById('age');
+const weightEl = document.getElementById('weight');
+const weightRange = document.getElementById('weightRange');
+const vitaminTbody = document.querySelector('#vitaminTable tbody');
+const toggleFoodsBtn = document.getElementById('toggleFoods');
+const foodPanel = document.getElementById('foodPanel');
+const foodListEl = document.getElementById('foodList');
+
+// sync weight inputs and ensure update triggers
+function syncWeightInputs(val){
+  const v = Number(val);
+  if(isNaN(v)) return;
+  const clamped = Math.min(100, Math.max(50, Math.round(v)));
+  weightEl.value = clamped; weightRange.value = clamped;
+}
+weightEl.addEventListener('input', (e)=>{ syncWeightInputs(e.target.value); render(); });
+weightRange.addEventListener('input', (e)=>{ syncWeightInputs(e.target.value); render(); });
+[genderEl, ageEl].forEach(el=>el.addEventListener('change', render));
+
+function pickValue(nut){
+  const sex = genderEl.value; const age = ageEl.value; const specific = sex+'|'+age;
+  if(nut.values[specific]!==undefined) return nut.values[specific];
+  const sexAll = sex+'|all'; if(nut.values[sexAll]!==undefined) return nut.values[sexAll];
+  if(nut.values['all']!==undefined) return nut.values['all'];
+  const keys = Object.keys(nut.values); return nut.values[keys[0]];
+}
+
+function render(){
+  // update vitamin/mineral table
+  vitaminTbody.innerHTML = '';
+  nutrients.forEach(n=>{
+    const val = pickValue(n);
+    const unit = n.unit || '-';
+    const tr = document.createElement('tr');
+    const colorClass = n.type || 'mineral';
+    const dot = `<span class="vitamin-dot ${colorClass}"></span>`;
+    tr.innerHTML = `<td>${dot}${n.name}</td><td>${val}</td><td>${unit}</td><td>${n.foods? n.foods.slice(0,6).join(', '):'-'}</td>`;
+    vitaminTbody.appendChild(tr);
+  });
+}
+
+function renderFoodList(){
+  foodListEl.innerHTML = '';
+  foods.forEach(f=>{
+    const row = document.createElement('div');
+    row.className = 'food-row';
+    const icon = f.type==='veg' ? '<span class="icon-veg">🥦</span>' : '<span class="icon-animal">🍗</span>';
+    row.innerHTML = `<div style="text-align:center">${icon}</div><div>${f.name}</div><div style="text-align:right">${f.kcal}</div><div style="text-align:right">${f.fat}</div><div style="text-align:right">${f.carbs}</div><div style="text-align:right">${f.protein}</div><div style="text-align:right">${f.fiber}</div>`;
+    foodListEl.appendChild(row);
+  });
+}
+
+// toggle panel without jumping
+let panelOpen = false;
+toggleFoodsBtn.addEventListener('click', ()=>{
+  panelOpen = !panelOpen;
+  if(panelOpen){
+    foodPanel.classList.add('open');
+    foodPanel.setAttribute('aria-hidden','false');
+    toggleFoodsBtn.textContent = '🍽️ Piilota ruokalista ⬆️';
+  } else {
+    foodPanel.classList.remove('open');
+    foodPanel.setAttribute('aria-hidden','true');
+    toggleFoodsBtn.textContent = '🍽️ Näytä ruokalista ⬇️';
+  }
+});
+
+// initial render
+render(); renderFoodList();
+</script>
+</body>
+</html>
